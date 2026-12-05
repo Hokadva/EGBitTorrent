@@ -86,7 +86,6 @@ class TorrentFile:
     @property
     def is_active(self) -> bool:
         return self.state in (TorrentState.DOWNLOADING,
-                              TorrentState.SEEDING,
                               TorrentState.CHECKING,
                               TorrentState.METADATA)
 

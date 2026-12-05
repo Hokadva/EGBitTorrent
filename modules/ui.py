@@ -1,4 +1,4 @@
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtCore import Qt, QSize, QUrl
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
     QToolBar, QLineEdit, QLabel, QPushButton,
@@ -6,28 +6,31 @@ from PyQt6.QtWidgets import (
     QListWidget, QTextBrowser, QTabWidget, QStatusBar,
     QHeaderView, QAbstractItemView, QFileDialog, QMessageBox, QDialog,
     QDialogButtonBox, QGroupBox, QCheckBox, QGridLayout, QTreeWidget,
-    QTextEdit, QSizePolicy, QComboBox
+    QTextEdit, QSizePolicy, QComboBox, QFormLayout, QMenu, QApplication
 )
 from modules.torrent import TorrentFile
 from modules.models import TorrentModel
 from modules.settings_manager import SettingManager
-from PyQt6.QtGui import QAction, QColor
-from modules.widgets import TorrentFileTreeItem, TorrentFileItem
+from PyQt6.QtGui import QAction, QColor, QDesktopServices
+from modules.widgets import *
 import os
+import sys
 from modules.torrent_engine import TorrentEngine
-from typing import Optional
+from typing import Optional, Callable
 import datetime
 import qtawesome as qta
 from modules.torrent import TorrentState, DuplicateTorrentError
 from modules.themes import THEMES
 import modules.consts as consts
+from pathlib import Path
+import subprocess
 from modules.validator import (
     validate_save_path, validate_magnet, validate_torrent_file
 )
 from modules.core import (
     human_size, get_free_disk_space, find_common_root,
     new_root_if_necessary, smart_folder_creating, extract_magnet_name,
-    human_rate, folder_remove, colorize
+    human_rate, folder_remove, colorize, hash_to_hex
 )
 
 
@@ -624,27 +627,27 @@ class InfoWindow(CloseBtnMixin):
         text_browser1.setReadOnly(True)
         text_browser1.setHtml("""
         <h2>EGBitTorrent</h2>
-        <p><b>Версия:</b> 1.0<br>
-        <b>Разработчик:</b> Hokadva<br>
+        <p><b>Version:</b> 1.0<br>
+        <b>Developer:</b> Hokadva<br>
         
-        <h3>О проекте</h3>
-        <p>EGBitTorrent — это учебный проект, разработанный в рамках лабораторной работы. 
-        Программа представляет собой настольный торрент-клиент с графическим интерфейсом, 
-        поддерживающий работу с magnet-ссылками и .torrent-файлами, управление очередью загрузок, 
-        просмотр детальной статистики и историю загрузок.</p>
+        <h3>About</h3>
+        <p>EGBitTorrent is a learning project developed as part of a lab effort.
+        The program is a desktop torrent client with a graphical interface
+        that supports working with magnet links and .torrent files, managing
+        the download queue, viewing detailed statistics and download history.</p>
         
-        <h3>Используемые технологии</h3>
+        <h3>Еechnology stack</h3>
         <ul>
-            <li><b>Python 3</b> — основной язык программирования.</li>
-            <li><b>PyQt6</b> — графический интерфейс пользователя (GUI).</li>
-            <li><b>libtorrent (Rasterbar)</b> — движок для работы с протоколом BitTorrent.</li>
-            <li><b>SQLite</b> — база данных для хранения истории.</li>
-            <li><b>QtAwesome</b> — библиотека для работы с иконками.</li>
+            <li><b>Python 3</b> — the main programming language.</li>
+            <li><b>PyQt6</b> — graphic user interface (GUI).</li>
+            <li><b>libtorrent</b> — an engine for working with the BitTorrent protocol.</li>
+            <li><b>SQLite</b> — a database for storing the history.</li>
+            <li><b>QtAwesome</b> — a library for working with icons.</li>
         </ul>
         
-        <h3>Благодарности</h3>
-        <p>В интерфейсе используются бесплатные иконки из набора <b>Font Awesome Free</b> 
-        (доступны по лицензии CC BY 4.0 / SIL OFL 1.1) через библиотеку QtAwesome.</p>""")
+        <h3>Thanks</h3>
+        <p>The interface uses free icons from the set <b>Font Awesome Free</b> 
+        (available under CC BY 4.0 / SIL OFL 1.1 license) via the QtAwesome library.</p>""")
 
         first_layout.addWidget(text_browser1)
         first_tab.setLayout(first_layout)
@@ -654,19 +657,21 @@ class InfoWindow(CloseBtnMixin):
         text_browser2 = QTextBrowser()
         text_browser2.setReadOnly(True)
         text_browser2.setHtml(f"""
-            <h3>Условия использования</h3>
-            <p style="color: {consts.AppColors.RED.value};"><b>ВНИМАНИЕ:</b> Данное программное обеспечение предоставляется 
-            исключительно в <b>образовательных целях</b>. Разработчик не несет ответственности за то, как вы используете эту программу.</p>
-            <p>Пожалуйста, используйте EGBitTorrent только для скачивания и распространения 
-            <b>легального контента</b> (дистрибутивов Linux, свободного ПО, открытых медиафайлов). 
-            <b>Категорически не рекомендуется</b> использовать приложение для пиратского контента. 
-            Вы несете полную ответственность за соблюдение законодательства.</p>
+             <h3>Terms of use</h3>
+             <p style="color: {consts.AppColors.RED.value};"><b>Warning:</b> This
+             software is provided by exclusively for <b>educational purposes</b>.
+             The developer is not responsible for how you use this program.</p>
+             <p>Please use EGBitTorrent only for download and distribution.
+             <b>legal content</b> (Linux distributions, free software, and
+             open media files). <b>It is absolutelly not recommended</b>
+             use the app for pirated content. You are solely responsible
+             for compliance with the law.</p>
             
-            <h3>Лицензия</h3>
-            <p>Исходный код данного проекта распространяется под свободной лицензией 
-            <b>GNU General Public License v3.0 (GPLv3)</b>. Вы можете изучать, изменять 
-            и распространять код, при условии, что производные работы также будут 
-            распространяться под лицензией GPLv3.</p>
+            <h3>License</h3>
+            <p>The source code of this project is distributed under a free license
+             <b>GNU General Public License v3.0 (GPLv3)</b>. You can study, change
+             and distribute the code, provided that the derivative works will also be
+             distributed under the GPLv3 license.</p>
         """)
         second_layout.addWidget(text_browser2)
         second_tab.setLayout(second_layout)
@@ -700,6 +705,94 @@ class AddGroupWindow(OkCancelMixin):
     @property
     def group_name(self) -> Optional[str]:
         return self.name.text()
+
+
+class SettingsWindow(OkCancelMixin):
+    def __init__(self, parent, settings: dict):
+        super().__init__("Settings", 500, 400, parent)
+        self._settings: dict = dict(settings)
+        self._fields: dict[consts.SettingsParametrs, callable] = {}
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QVBoxLayout()
+
+        self._tabs = QTabWidget()
+
+        general = QWidget()
+        general_form = QFormLayout(general)
+        SP = consts.SettingsParametrs
+
+        for param, label, values in (
+            (SP.LANGUAGE.value, "Language", consts.LANGUAGES),
+            (SP.THEME.value, "Theme", list(THEMES.keys())),
+        ):
+            combo_box = QComboBox()
+            combo_box.addItems(values)
+            combo_box.setCurrentText(self._settings.get(param))
+            general_form.addRow(f"{label}:", combo_box)
+            self._register(param, combo_box.currentText)
+
+        storage = QWidget()
+        storage_form = QFormLayout(storage)
+
+        path_row = QHBoxLayout()
+        self._save_path = QLineEdit()
+        self._save_path.setText(
+            self._settings.get(SP.BASE_SAVE_PATH.value))
+        self._register(
+            SP.BASE_SAVE_PATH.value, lambda: self._save_path.text().strip())
+        browse = QPushButton("Browse...")
+        browse.clicked.connect(self._choose_save_path)
+        path_row.addWidget(self._save_path)
+        path_row.addWidget(browse)
+        storage_form.addRow("Default save path:", path_row)
+
+        limits = QWidget()
+        limits_form = QFormLayout(limits)
+
+        self._downloads_limit = QDoubleSpinBox()
+        self._downloads_limit.setDecimals(0)
+        self._downloads_limit.setRange(0, 10000)
+        self._downloads_limit.setSpecialValueText("0  (unlimited)")
+        self._downloads_limit.setValue(
+            int(self._settings.get(SP.DOWNLOADS_LIMIT.value))
+        )
+        limits_form.addRow("Downloads limit:", self._downloads_limit)
+        self._register(SP.DOWNLOADS_LIMIT.value, lambda: int(self._downloads_limit.value()))
+
+        for text, name in zip(("Download speed limit:", "Upload speed limit:"),
+                           (SP.DOWNLOAD_SPEED_LIMIT.value, SP.UPLOAD_SPEED_LIMIT.value)):
+            inpt = SpeedInput()
+            limits_form.addRow(text, inpt)
+            inpt.set_value_bps(self._settings.get(name))
+            self._register(name, inpt.value_bps)
+
+        self._tabs.addTab(general, "General")
+        self._tabs.addTab(storage, "Storage")
+        self._tabs.addTab(limits, "Limits")
+
+        layout.addWidget(self._tabs)
+        layout.addWidget(self._create_buttons())
+
+        self.setLayout(layout)
+
+    def _choose_save_path(self):
+        folder = QFileDialog.getExistingDirectory(
+            self, "Choose default save folder", self._save_path.text() or ""
+        )
+        if folder:
+            self._save_path.setText(folder)
+
+    def _register(self, param: str, getter: Callable):
+        self._fields[param] = getter
+
+    @property
+    def settings(self):
+        return {param: getter() for param, getter in self._fields.items()}
+
+    def return_settings(self):
+        return {param: getter() for param, getter in self._fields.items()}
 
 
 class UI(QMainWindow):
@@ -747,7 +840,6 @@ class UI(QMainWindow):
         self.torrent_engine = torrent_engine
         self.db: TorrentModel = db
         self.settings_manager: SettingManager = settings_manager
-        self.theme: str = consts.DEFAULT_THEME
         self._current_selected_id: str = None
         self.groups: list = self.db.get_groups()
 
@@ -757,12 +849,13 @@ class UI(QMainWindow):
         """
         create main windows
         """
+        settings = self.settings_manager.get_settings()
         self.resize(900, 600)
         self.setWindowTitle(consts.APP_NAME)
         self._build_tool_bar()
         self._build_statusbar()
         self._build_central_menu()
-        self._apply_theme(THEMES[self.theme])
+        self.set_settings(settings)
         self._draw_groups()
 
     def _build_tool_bar(self):
@@ -807,7 +900,7 @@ class UI(QMainWindow):
         main_tool_bar.addWidget(spacer)
 
         self.act_theme = tool_bar_add_action(
-            "fa5s.cog", "Settings", consts.ToolBarColors.GRAY.value
+            "fa5s.cog", "Settings", consts.ToolBarColors.GRAY.value, self._show_settings
         )
         self.statistic = tool_bar_add_action(
             "fa5s.chart-pie", "Statistic", consts.ToolBarColors.BASE.value, self._show_statistic
@@ -935,6 +1028,8 @@ class UI(QMainWindow):
             Qt.FocusPolicy.NoFocus)
         self.table.setSortingEnabled(True)
         self.table.itemSelectionChanged.connect(self._on_item_changed)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_table_context_menu)
 
         header = self.table.horizontalHeader()
         header.setStretchLastSection(False)
@@ -943,6 +1038,158 @@ class UI(QMainWindow):
             header.setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
 
         return self.table
+
+    def _show_table_context_menu(self, pos):
+        """Показывает контекстное меню для таблицы торрентов."""
+        index = self.table.indexAt(pos)
+        if not index.isValid():
+            return
+
+        if not self.table.selectionModel().isRowSelected(index.row(), index.parent()):
+            self.table.selectRow(index.row())
+
+        item = self.table.item(index.row(), 0)
+        torrent_id = item.data(Qt.ItemDataRole.UserRole) if item else None
+        menu = QMenu(self)
+
+        def create_action(icon_name, text, color, slot):
+            act = QAction(qta.icon(icon_name, color=color), text, self)
+            act.triggered.connect(slot)
+            menu.addAction(act)
+            menu.addSeparator()
+
+        create_action(
+            "fa5s.play", "Run",
+            consts.ToolBarColors.GREEN.value, self.run_current_torrent)
+        create_action(
+            "fa5s.pause", "Stop",
+            consts.ToolBarColors.YELLOW.value, self.pause_current_torrent)
+        create_action(
+            "fa5s.trash-alt", "Remove torrent",
+            consts.ToolBarColors.RED.value, self.remove_torrent)
+        create_action(
+            "fa5s.angle-double-right", "Force start",
+            consts.ToolBarColors.BASE.value, self.force_start_current_torrent)
+        create_action(
+            "fa5s.folder-open", "Open in Explorer", consts.AppColors.GRAY.value,
+            lambda: self._open_in_explorer(torrent_id)
+        )
+        create_action(
+            "fa5s.file-export", "Export .torrent...", consts.AppColors.GRAY.value,
+            lambda: self._export_torrent(torrent_id)
+        )
+
+        has_meta = self.torrent_engine.get_metadata(torrent_id) is not None
+
+        copy_menu = menu.addMenu(
+            qta.icon("fa5s.copy", color=consts.AppColors.GRAY.value), "Copy")
+
+        act_copy_name = QAction("Name", self)
+        act_copy_name.triggered.connect(
+            lambda: self._copy_to_clipboard(
+                self._torrent_copy_value(torrent_id, "name"), "name"))
+        copy_menu.addAction(act_copy_name)
+
+        act_copy_hash = QAction("Hash", self)
+        act_copy_hash.setEnabled(has_meta or bool(getattr(
+            self.torrent_engine.get(torrent_id), "infohash", "")))
+        act_copy_hash.triggered.connect(
+            lambda: self._copy_to_clipboard(
+                self._torrent_copy_value(torrent_id, "hash"), "hash"))
+        copy_menu.addAction(act_copy_hash)
+
+        act_copy_id = QAction("ID", self)
+        act_copy_id.triggered.connect(
+            lambda: self._copy_to_clipboard(
+                self._torrent_copy_value(torrent_id, "id"), "ID"))
+        copy_menu.addAction(act_copy_id)
+
+        act_copy_magnet = QAction("Magnet link", self)
+        act_copy_magnet.setEnabled(bool(self._torrent_copy_value(torrent_id, "magnet")))
+        act_copy_magnet.triggered.connect(
+            lambda: self._copy_to_clipboard(
+                self._torrent_copy_value(torrent_id, "magnet"), "magnet"))
+        copy_menu.addAction(act_copy_magnet)
+
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def _open_in_explorer(self, torrent_id: str):
+        """Открывает папку торрента в системном файловом менеджере."""
+        torrent = self.torrent_engine.get(torrent_id)
+        if not torrent:
+            self._error("Torrent not found")
+            return
+
+        path = Path(torrent.save_path)
+        if not path.exists():
+            self._error("Folder doesn't exist", str(path))
+            return
+
+        target = path if path.is_dir() else path.parent
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    def _reveal_in_explorer(self, path: str):
+        """Windows: открыть папку и выделить файл/папку."""
+        if sys.platform == "win32":
+            subprocess.run(["explorer", "/select,", str(path)])
+
+        elif sys.platform == "darwin":
+            subprocess.run(["open", "-R", str(path)])
+
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
+    def _export_torrent(self, torrent_id: str):
+        """Экспортирует .torrent файл из метаданных libtorrent."""
+        info = self.torrent_engine.get_metadata(torrent_id)
+        if info is None:
+            self._error(
+                "No metadata",
+                "Torrent metadata hasn't been downloaded yet "
+                "(magnet link not resolved)."
+            )
+            return
+
+        torrent = self.torrent_engine.get(torrent_id)
+        default_name = f"{torrent.name}.torrent" if torrent else "torrent.torrent"
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export .torrent", default_name,
+            "Torrent files (*.torrent);;All files (*)"
+        )
+        if not path:
+            return
+
+        try:
+            self.torrent_engine.export_torrent(info, path)
+            
+        except Exception as e:
+            self._error("Export failed", str(e))
+
+    def _copy_to_clipboard(self, text: str, label: str = ""):
+        """Копирует текст в буфер обмена с уведомлением в статус-баре."""
+        QApplication.clipboard().setText(text)
+        if label:
+            self.statusBar().showMessage(f"Copied: {label}", 2000)
+
+    def _torrent_copy_value(self, torrent_id: str, kind: str) -> str:
+        """Возвращает строку для копирования по типу."""
+        torrent = self.torrent_engine.get(torrent_id)
+        if not torrent:
+            return ""
+
+        if kind == "name":
+            return torrent.name
+        if kind == "id":
+            return str(torrent.id)
+        if kind == "hash":
+            info = self.torrent_engine.get_metadata(torrent_id)
+            if info is not None:
+                return str(info.info_hash().to_string())
+            return getattr(torrent, "infohash", "") or ""
+        if kind == "magnet":
+            return self.torrent_engine.build_magnet(torrent_id)
+        return ""
 
     def _update_row(self, row: int, torrent: TorrentFile):
         rows_to_update = [
@@ -1643,6 +1890,26 @@ class UI(QMainWindow):
 
             getattr(self.torrent_engine, method)(torrent_id)
 
+    def _show_settings(self):
+        settings_window = SettingsWindow(self, self.settings_manager.get_settings())
+        result = settings_window.exec()
+        if result != QDialog.DialogCode.Accepted:
+            return
+
+        settings = settings_window.return_settings()
+        self.settings_manager.set_settings(settings)
+        self.set_settings(settings)       
+
+    def set_settings(self, settings):
+        SP = consts.SettingsParametrs
+        self._apply_theme(settings.get(SP.THEME.value))
+        self.torrent_engine.set_max_active(
+            int(settings.get(SP.DOWNLOADS_LIMIT.value)))
+        self.torrent_engine.set_download_limit(
+            int(settings.get(SP.DOWNLOAD_SPEED_LIMIT.value)))
+        self.torrent_engine.set_upload_limit(
+            int(settings.get(SP.UPLOAD_SPEED_LIMIT.value)))
+
     def run_current_torrent(self):
         """
         run selected torrent(s) from list (table)
@@ -1654,6 +1921,12 @@ class UI(QMainWindow):
         pause selected torrent(s) from list (table)
         """
         self._manipulate_torrent("pause")
+
+    def force_start_current_torrent(self):
+        """
+        force start selected torrent(s) from list (table)
+        """
+        self._manipulate_torrent("force_start")
 
     def remove_torrent(self):
         """
@@ -1679,4 +1952,4 @@ class UI(QMainWindow):
         """
         Apply theme in programm
         """
-        self.setStyleSheet(theme)
+        self.setStyleSheet(THEMES.get(theme))

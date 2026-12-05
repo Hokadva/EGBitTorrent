@@ -2,7 +2,7 @@ import os
 import shutil
 from typing import Optional
 import re
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, unquote, quote
 
 POSTFS = ("B", "KB", "MB", "GB", "TB")
 NUMS = "0123456789."
@@ -167,3 +167,16 @@ def clear_filename(name: str) -> str:
 
     name = name.rstrip(" .")
     return name[:120] or "Torrent"
+
+def hash_to_hex(h) -> str:
+        """Приводит любой вариант хэша libtorrent/str/bytes к hex-строке."""
+        if h is None:
+            return ""
+        if isinstance(h, str):
+            return h
+        if isinstance(h, bytes):
+            return h.decode("ascii") if len(h) == 40 else h.hex()
+        s = h.to_string()
+        return s.decode("ascii") if isinstance(s, bytes) and len(s) == 40 else (
+            s.hex() if isinstance(s, bytes) else s
+        )

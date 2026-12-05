@@ -1,15 +1,16 @@
 import libtorrent as lt
 from libtorrent import torrent_info
-import sys
+import random
 import os
 import threading
-from typing import Dict, List, Optional, Callable
+from typing import Dict, List, Optional
 import time
 import datetime
 
 from modules.torrent import (
     TorrentFile, DuplicateTorrentError, TorrentFileInfo, TorrentState)
-from modules.core import extract_magnet_name, find_common_root
+from modules.core import extract_magnet_name, hash_to_hex
+from urllib.parse import quote
 
 
 class TorrentEngine:
@@ -32,6 +33,7 @@ class TorrentEngine:
         self.max_active = max_active
         self._db = db
 
+        self._meta_saved = set()
         self._lock = threading.RLock()
         self._session: Optional[lt.session] = None
         self._handles: Dict[str, lt.torrent_handle] = {}
@@ -52,20 +54,18 @@ class TorrentEngine:
         self._default_savepath = dfsp
 
     def _init_session(self):
-        """Инициализация торрент-сессии — безопасный вариант"""
         self._session = lt.session()
-        self._session.listen_on(6881, 6891)
-
+        port = self._pick_port()
         try:
             self._session.apply_settings({
-            "user_agent": "EGBitTorrent/1.0",
-            "listen_interfaces": "0.0.0.0:6881",
-            "enable_dht": True,
-            "enable_lsd": True,
-            "enable_upnp": True,
-            "enable_natpmp": True,
-            "alert_mask": lt.alert.category_t.all_categories,
-        })
+                "user_agent": "EGBitTorrent/1.0",
+                "listen_interfaces": f"0.0.0.0:{port}",
+                "max_retry_port_bind": 20,
+                "enable_dht": True,
+                "enable_lsd": True,
+                "enable_upnp": True,
+                "enable_natpmp": True,
+            })
         except Exception as e:
             print(f"apply_settings failed: {e}")
 
@@ -100,6 +100,8 @@ class TorrentEngine:
 
         params = lt.parse_magnet_uri(url)
         params.save_path = save_path
+        params.flags |= lt.torrent_flags.paused
+        params.flags &= ~lt.torrent_flags.auto_managed
 
         torrent_id = str(params.info_hashes.v1)
         self._duplicate_check(torrent_id)
@@ -139,16 +141,28 @@ class TorrentEngine:
         params = lt.add_torrent_params()
         params.ti = info
         params.save_path = save_path
+        params.flags |= lt.torrent_flags.paused
+        params.flags &= ~lt.torrent_flags.auto_managed
 
         with self._lock:
             handle = self._session.add_torrent(params)
 
         self._register(torrent_id, handle, name=info.name(),
                        save_path=save_path, start_now=start_now)
+        self._meta_saved.add(torrent_id)
 
         if self._db:
             self._db.save_active(torrent_id, "file", data, save_path, not start_now)
         return torrent_id
+
+    def _pick_port(self) -> int:
+        """Выбирает случайный порт для прослушивания"""
+        port = self._db.get_setting("listen_port") if self._db else None
+        if port is None:
+            port = random.randint(49152, 65000)
+            if self._db:
+                self._db.set_setting("listen_port", port)
+        return int(port)
 
     def _active_count(self) -> int:
         """Считает чисо активных загрузок"""
@@ -156,13 +170,20 @@ class TorrentEngine:
 
     def _start_next(self):
         """Запускает следующий торрент на загрузку"""
-        while self._queued and self._active_count() < self.max_active:
+        while self._queued and (
+            (self._active_count() < self.max_active) or (not self.max_active)):
             torrent_id = self._queued.pop(0)
             handle = self._handles.get(torrent_id)
             if handle is None:
                 continue
 
             handle.resume()
+            try:
+                handle.force_reannounce()
+                handle.force_dht_announce()
+            except Exception:
+                pass
+    
             self._torrents[torrent_id].state = TorrentState.DOWNLOADING
 
     def _on_torrent_finished(self, torrent_id: str):
@@ -183,9 +204,16 @@ class TorrentEngine:
         """Останавливает торрент загрузку"""
         with self._lock:
             handle = self._handles.get(torrent_id)
-            if handle:
-                handle.pause()
             torrent = self._torrents.get(torrent_id)
+            if torrent and torrent.state not in (
+                TorrentState.ERROR, TorrentState.DOWNLOADING,
+                TorrentState.METADATA, TorrentState.CHECKING, TorrentState.QUEUED):
+                return
+
+            if handle:
+                handle.unset_flags(lt.torrent_flags.auto_managed)
+                handle.pause()
+
             if torrent:
                 torrent.state = TorrentState.PAUSED
                 if torrent_id in self._queued:
@@ -211,11 +239,41 @@ class TorrentEngine:
             torrent.state = TorrentState.QUEUED
             self._start_next()
 
+    def force_start(self, torrent_id: str):
+        """Запускает торрент немедленно, не дожидаясь очереди и лимита."""
+        with self._lock:
+            torrent = self._torrents.get(torrent_id)
+            handle = self._handles.get(torrent_id)
+            if torrent is None or handle is None:
+                return
+
+            if torrent.state not in (TorrentState.PAUSED, TorrentState.QUEUED,
+                                     TorrentState.ERROR, TorrentState.METADATA,
+                                     TorrentState.DOWNLOADING):
+                return
+
+            if torrent_id in self._queued:
+                self._queued.remove(torrent_id)
+
+            handle.unset_flags(lt.torrent_flags.auto_managed)
+            handle.resume()
+            try:
+                handle.force_reannounce()
+                handle.force_dht_announce()
+            except Exception:
+                pass
+
+            torrent.state = TorrentState.DOWNLOADING
+
+            if self._db:
+                self._db.set_active_paused(torrent_id, False)
+
     def remove(self, torrent_id: str, delete_files: bool = False):
-        """Удаляет торрент. Работает даже при невалидном handle."""
+        """Удаляет торрент. Работает и при невалидном handle."""
         with self._lock:
             if self._db:
                 self._db.remove_active(torrent_id)
+                self._meta_saved.discard(torrent_id)
 
             torrent = self._torrents.get(torrent_id)
 
@@ -342,7 +400,9 @@ class TorrentEngine:
                 torrent.upload_bytes = status.total_upload
 
                 if status.paused:
-                    torrent.state = TorrentState.PAUSED
+                    torrent.state = (TorrentState.QUEUED
+                                     if torrent_id in self._queued
+                                     else TorrentState.PAUSED)
                 elif not status.has_metadata:
                     torrent.state = TorrentState.METADATA
                 else:
@@ -356,6 +416,17 @@ class TorrentEngine:
                         torrent.byte_size = tf.total_size()
                     if torrent.files_count == 0:
                         torrent.files_count = tf.num_files()
+
+                    if self._db and torrent_id not in self._meta_saved:
+                        try:
+                            ct = lt.create_torrent(tf)
+                            for t in handle.trackers():
+                                ct.add_tracker(t.url, t.tier)
+                            data = lt.bencode(ct.generate())
+                            self._db.set_active_source(torrent_id, "file", data)
+                            self._meta_saved.add(torrent_id)
+                        except Exception as e:
+                            pass
 
                 if torrent.progress >= 1.0:
                     torrent.downloading_rate = 0
@@ -392,6 +463,22 @@ class TorrentEngine:
         with self._lock:
             return self._torrents.get(torrent_id)
 
+    def get_metadata(self, torrent_id: str):
+        """Возвращает lt.torrent_info для торрента, если метаданные получены."""
+        with self._lock:
+            handle = self._handles.get(torrent_id)
+            if not handle:
+                return None
+            if not handle.has_metadata():
+                return None
+            return handle.torrent_file()
+
+    def export_torrent(self, metadata, path):
+        ct = lt.create_torrent(metadata)
+        data = ct.generate()
+        with open(path, "wb") as f:
+            f.write(lt.bencode(data))
+
     def get_files(self, torrent_id: str) -> List[TorrentFileInfo]:
         with self._lock:
             handle = self._handles.get(torrent_id)
@@ -415,12 +502,51 @@ class TorrentEngine:
                         index=idx,
                         path=storage.file_path(idx),
                         size_bytes=storage.file_size(idx),
-                        progress=handle.file_progress([idx])[0] / max(storage.file_size(idx), 1),
+                        progress=handle.file_progress([idx])[0] /
+                        max(storage.file_size(idx), 1),
                         priority=priorities[idx] if idx < len(priorities) else 4
                     )
                 )
 
             return result
+
+    def build_magnet(self, torrent_id: str) -> str:
+        """Собирает magnet-ссылку из info-hash и имени."""
+        torrent = self.get(torrent_id)
+        if not torrent:
+            return ""
+
+        info = self.get_metadata(torrent_id)
+
+        if info is not None:
+            return self.magnet_from_info(info)
+
+        raw = getattr(torrent, "infohash", "") or getattr(torrent, "info_hash", "")
+        ih = hash_to_hex(raw) if raw else ""
+        if not ih or len(ih) != 40:
+            return ""
+
+        name = quote(torrent.name or "", safe="")
+        return f"magnet:?xt=urn:btih:{ih}" + (f"&dn={name}" if name else "")
+
+    def magnet_from_info(self, info) -> str:
+        parts = []
+
+        if hasattr(info, "info_hashes"):
+            hashes = info.info_hashes()
+            v1 = getattr(hashes, "v1", None)
+            v2 = getattr(hashes, "v2", None)
+            if v1 is not None:
+                parts.append(f"xt=urn:btih:{hash_to_hex(v1)}")
+            if v2 is not None and not parts:
+                parts.append(f"xt=urn:btmh:1220{hash_to_hex(v2)}")
+        else:
+            parts.append(f"xt=urn:btih:{hash_to_hex(info.info_hash())}")
+
+        if not parts:
+            return ""
+        dn = quote(info.name() or "", safe="")
+        return "magnet:?" + "&".join(parts) + (f"&dn={dn}" if dn else "")
 
     def _dht_nodes(self) -> int:
         try:
@@ -430,14 +556,21 @@ class TorrentEngine:
 
     def set_max_active(self, num: int):
         with self._lock:
-            self.max_active = max(int(num), 1)
+            self.max_active = num
             self._start_next()
 
+    def _apply_limit(self, key: str, value: int):
+        value = max(int(value), 0)
+        if value > 2**31 - 1:
+            value = 2**31 - 1
+        with self._lock:
+            self._session.apply_settings({key: value})
+
     def set_download_limit(self, bytes_per_sec: int):
-        self._session.apply_settings({"download_rate_limit": int(bytes_per_sec)})
+        self._apply_limit("download_rate_limit", bytes_per_sec)
 
     def set_upload_limit(self, bytes_per_sec: int):
-        self._session.apply_settings({"upload_rate_limit": int(bytes_per_sec)})
+        self._apply_limit("upload_rate_limit", bytes_per_sec)
 
     def get_torrent_info(self, torrent: TorrentFile) -> torrent_info:
         return lt.torrent_info(torrent)

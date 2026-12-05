@@ -55,6 +55,12 @@ class TorrentModel:
                 FOREIGN KEY (torrent_id) REFERENCES active_torrents(id) ON DELETE CASCADE
             )
         """)
+        self._connection.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
         self._connection.commit()
 
     def get_traffic(self, torrent_id) -> tuple[int, int]:
@@ -62,6 +68,30 @@ class TorrentModel:
             "SELECT downloaded, uploaded FROM traffic WHERE id=?",
             (torrent_id,)).fetchone()
         return row or (0, 0)
+
+    def get_setting(self, key, default=None) -> str:
+        row = self._connection.execute(
+            "SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def get_all_settings(self) -> dict:
+        rows = self._connection.execute(
+            "SELECT key, value FROM settings").fetchall()
+
+        return {row[0]: row[1] for row in rows}
+
+    def set_setting(self, key, value):
+        with self._connection:
+            self._connection.execute(
+                "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                (key, str(value)))
+
+    def set_settings(self, settings: dict):
+        with self._connection:
+            for key, value in settings.items():
+                self._connection.execute(
+                    "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                    (key, str(value)))
 
     def _get_group_id(self, group_name: str) -> int:
         return self._connection.execute("""
@@ -124,11 +154,19 @@ class TorrentModel:
             "FROM traffic").fetchone()
         return row[0], row[1]
 
-    def save_active(self, torrent_id, kind, source, save_path, paused):
+    def save_active(
+            self, torrent_id: str, kind: str,
+            source: str, save_path: str, paused: bool):
         with self._connection:
             self._connection.execute(
                 "INSERT OR REPLACE INTO active_torrents VALUES (?,?,?,?,?)",
                 (torrent_id, kind, source, save_path, int(paused)))
+
+    def set_active_source(self, torrent_id: str, kind: str, source: str):
+        with self._connection:
+            self._connection.execute(
+                "UPDATE active_torrents SET kind=?, source=? WHERE id=?",
+                (kind, source, torrent_id))
 
     def set_active_paused(self, torrent_id: str, paused: bool):
         with self._connection:

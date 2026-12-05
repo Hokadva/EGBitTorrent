@@ -1,5 +1,4 @@
 from enum import Enum
-import os
 
 
 class ToolBarColors(Enum):
@@ -36,3 +35,10 @@ SETTINGS_PATH = "data/settings.json"
 DATABASE_PATH = "data/history.db"
 
 LANGUAGES = ["ru", "en", "sp"]
+
+UNITS = [
+    ("KB/s", 1),
+    ("MB/s", 1024),
+    ("GB/s", 1024 * 1024),
+]
+MAX_KBPS = 10 * 1024 * 1024
