@@ -50,10 +50,10 @@ source .venv/bin/activate
 
 The application directly uses:
 
-- **libtorrent** — BitTorrent sessions, magnet links, torrent metadata, and transfers
-- **PyQt6** — desktop interface and Qt application components
-- **QtAwesome** — Font Awesome icons in the interface
-- **SQLite** — local persistence through Python's standard-library `sqlite3` module
+- **libtorrent** - BitTorrent sessions, magnet links, torrent metadata, and transfers
+- **PyQt6** - desktop interface and Qt application components
+- **QtAwesome** - Font Awesome icons in the interface
+- **SQLite** - local persistence through Python's standard-library `sqlite3` module
 
 `requirements.txt` also installs `packaging` and `QtPy`, alongside the pinned PyQt6 components. The application source does not import these two packages directly.
 
