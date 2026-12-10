@@ -1,20 +1,26 @@
+"""Core module with some functions"""
 import os
+import re
 import shutil
 from typing import Optional
-import re
-from urllib.parse import parse_qs, unquote, quote
+from urllib.parse import parse_qs, quote, unquote
 
 POSTFS = ("B", "KB", "MB", "GB", "TB")
 NUMS = "0123456789."
 
 
 def colorize(text: str, color: str) -> str:
+    """Colorize text in QLabel (and other widgets)"""
     return f"<span style='color:{color}'>{text}</span>"
 
+
 def get_default_save_path() -> str:
+    """return default windows save path"""
     return os.path.expanduser("~/Downloads")
 
+
 def folder_remove(path: str) -> str:
+    """smart folder remove"""
     try:
         os.rmdir(path)
     except Exception:
@@ -22,9 +28,11 @@ def folder_remove(path: str) -> str:
 
     return path
 
+
 def new_root_if_necessary(
         paths, folder_path: str, torrent_name: str,
         is_necessary: bool) -> str:
+    """create new folder if that necessary"""
     if not is_necessary:
         return (folder_path, False)
 
@@ -33,18 +41,28 @@ def new_root_if_necessary(
 
     return (new_path, True)
 
+
 def smart_folder_name_getter(path: str) -> str:
+    """
+    Smart creating folder name, for example: if folder with name 'f' exists,
+    than we return folder name 'f (1)'
+    """
     if not os.path.exists(path):
         return path
 
     numx = 1
-    
+
     while os.path.exists(path + f" ({numx})"):
         numx += 1
 
     return path + f" ({numx})"
 
+
 def smart_folder_creating(path) -> str:
+    """
+        Smart creating folder, for example: if folder with name 'f' exists,
+        than we create folder with name 'f (1)'
+    """
     path = smart_folder_name_getter(
         path
     )
@@ -52,12 +70,13 @@ def smart_folder_creating(path) -> str:
 
     return path
 
+
 def find_common_root(paths) -> Optional[str]:
     """
-    Возвращает общий корневой путь для всех файлов, если он есть.
-    Например, ["a/b/c.mkv", "a/b/d.mkv"] → "a/b"
-            ["a/x.mkv", "b/y.mkv"] -> None
-            ["file.mkv"] -> None (один файл — нет корня)
+    Returns the common root path for all files, if any.
+    For example, ["a/b/c.mkv", "a/b/d.mkv"] → "a/b"
+    ["a/x.mkv", "b/y.mkv"] -> None
+    ["file.mkv"] -> None (one file — no root)
     """
     if len(paths) <= 1:
         return None
@@ -74,7 +93,11 @@ def find_common_root(paths) -> Optional[str]:
 
     return "/".join(common) if common else None
 
+
 def approximate_byte_size(size: str) -> float:
+    """
+    Return approximate byte size of file
+    """
     size = size.upper()
     answer = 0
     for deegre, postf in enumerate(POSTFS):
@@ -88,10 +111,18 @@ def approximate_byte_size(size: str) -> float:
 
     return answer
 
+
 def approximate_byte_speed(size: str) -> float:
+    """
+    Return approximate byte speed
+    """
     return approximate_byte_size(size[:-2])
 
+
 def human_size(size: int) -> str:
+    """
+    Return standart size of file 1024*1024 B -> 1 MB
+    """
     if size is None:
         return "-"
 
@@ -103,13 +134,21 @@ def human_size(size: int) -> str:
 
     return f"{size} {tp}"
 
+
 def human_rate(speed: int):
+    """
+    Return standart speed of file 1024*1024 B/s -> 1 MB/s
+    """
     if not speed:
         return "0 B/s"
 
     return f"{human_size(speed)}/s"
 
+
 def human_time(seconds: float) -> str:
+    """
+    Return standart time of file 3600 S -> 1 H
+    """
     if seconds <= 0 or seconds > 30 * 60 * 60 * 24:
         return "-"
 
@@ -125,8 +164,9 @@ def human_time(seconds: float) -> str:
 
     return f"{seconds} s"
 
+
 def get_free_disk_space(path: str) -> int:
-    """Свободное место на диске в байтах. 0 — если путь недоступен."""
+    """Free disk space in bytes. 0 — if the path is unavailable"""
     try:
         usage = os.statvfs(path) if hasattr(os, "statvfs") else None
         if usage:
@@ -141,7 +181,11 @@ def get_free_disk_space(path: str) -> int:
     except Exception:
         return 0
 
+
 def extract_magnet_name(magnet: str) -> str:
+    """
+    Parse magnet link name
+    """
     try:
         query = magnet.split("?", 1)[1]
         params = parse_qs(query)
@@ -159,8 +203,9 @@ def extract_magnet_name(magnet: str) -> str:
 
     return "New_torrent"
 
+
 def clear_filename(name: str) -> str:
-    """Убирает символы, запрещённые в именах файлов Windows."""
+    """Removes characters that are forbidden in Windows file names"""
     forbidden = '<>:"/\\|?*'
     for ch in forbidden:
         name = name.replace(ch, "_")
@@ -168,15 +213,18 @@ def clear_filename(name: str) -> str:
     name = name.rstrip(" .")
     return name[:120] or "Torrent"
 
+
 def hash_to_hex(h) -> str:
-        """Приводит любой вариант хэша libtorrent/str/bytes к hex-строке."""
-        if h is None:
-            return ""
-        if isinstance(h, str):
-            return h
-        if isinstance(h, bytes):
-            return h.decode("ascii") if len(h) == 40 else h.hex()
-        s = h.to_string()
-        return s.decode("ascii") if isinstance(s, bytes) and len(s) == 40 else (
-            s.hex() if isinstance(s, bytes) else s
-        )
+    """
+    Generate torrent hash from hex
+    """
+    if h is None:
+        return ""
+    if isinstance(h, str):
+        return h
+    if isinstance(h, bytes):
+        return h.decode("ascii") if len(h) == 40 else h.hex()
+    s = h.to_string()
+    return s.decode("ascii") if isinstance(s, bytes) and len(s) == 40 else (
+        s.hex() if isinstance(s, bytes) else s
+    )

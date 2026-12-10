@@ -1,3 +1,5 @@
+"""Themes file with themes generator"""
+
 BASE_TEMPLATE = """
 QWidget {{
     background-color: {bg_main};
@@ -5,53 +7,59 @@ QWidget {{
     font-family: "Segoe UI", sans-serif;
 }}
 QMainWindow, QDialog {{ background-color: {bg_main}; }}
-QGroupBox {{ border: 1px solid {border}; margin-top: 12px; padding-top: 12px; }}
-QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 3px; color: {text_main}; }}
-QPushButton {{ 
-    background-color: {bg_btn}; 
-    border: 1px solid {border}; 
-    padding: 4px 12px; 
+QGroupBox {{
+border: 1px solid {border}; margin-top: 12px; padding-top: 12px; }}
+QGroupBox::title {{
+subcontrol-origin: margin; left: 8px; padding: 0 3px; color: {text_main}; }}
+QPushButton {{
+    background-color: {bg_btn};
+    border: 1px solid {border};
+    padding: 4px 12px;
     color: {text_main};
 }}
 QPushButton:hover {{ background-color: {bg_hover}; border-color: {accent}; }}
 QPushButton:pressed {{ background-color: {bg_main}; }}
-QLineEdit, QComboBox, QSpinBox {{ 
-    background-color: {bg_input}; 
-    border: 1px solid {border}; 
-    padding: 3px; 
+QLineEdit, QComboBox, QSpinBox {{
+    background-color: {bg_input};
+    border: 1px solid {border};
+    padding: 3px;
     padding-right: 18px;
     color: {text_main};
 }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {accent}; }}
-QTableView, QTreeView, QListWidget {{ 
-    background-color: {bg_input}; 
-    alternate-background-color: {bg_alt}; 
-    border: 1px solid {border}; 
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
+border: 1px solid {accent}; }}
+QTableView, QTreeView, QListWidget {{
+    background-color: {bg_input};
+    alternate-background-color: {bg_alt};
+    border: 1px solid {border};
     color: {text_main};
 }}
-QHeaderView::section {{ 
-    background-color: {bg_btn}; 
-    border: 1px solid {border}; 
-    padding: 4px; 
+QHeaderView::section {{
+    background-color: {bg_btn};
+    border: 1px solid {border};
+    padding: 4px;
     color: {text_main};
 }}
-QProgressBar {{ 
-    background-color: {bg_input}; 
-    color: {text_main}; 
-    border: 1px solid {border}; 
-    text-align: center; 
+QProgressBar {{
+    background-color: {bg_input};
+    color: {text_main};
+    border: 1px solid {border};
+    text-align: center;
 }}
 QProgressBar::chunk {{ background-color: {accent}; }}
 QScrollBar:vertical {{ background: {bg_main}; width: 14px; }}
 QScrollBar::handle:vertical {{ background: {border}; min-height: 20px; }}
 QScrollBar::handle:vertical:hover {{ background: {accent}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
-QTabBar::tab {{ background: {bg_btn}; border: 1px solid {border}; padding: 5px 10px; color: {text_main}; }}
-QTabBar::tab:selected {{ background: {bg_main}; border-bottom: 1px solid {bg_main}; }}
+QTabBar::tab {{ background: {bg_btn}; border: 1px solid {border};
+padding: 5px 10px; color: {text_main}; }}
+QTabBar::tab:selected {{ background: {bg_main};
+border-bottom: 1px solid {bg_main}; }}
 QStatusBar {{ background: {accent}; color: {text_status}; }}
 QComboBox QAbstractItemView {{ font-size: 12px; }}
 QComboBox QAbstractItemView::item {{ font-size: 12px; }}
-QTableView::item:selected, QTreeView::item:selected, QListWidget::item:selected {{
+QTableView::item:selected, QTreeView::item:selected,
+QListWidget::item:selected {{
     background-color: {accent};
     color: {text_main};
 }}
@@ -113,7 +121,13 @@ THEMES_DATA = {
         "bg_input": "#252526", "bg_alt": "#2d2d2d", "text_main": "#e2ded4",
         "border": "#444444", "accent": "#c83a3a", "text_status": "#e2ded4",
         "text_main": "#e2ded4"
-    }
+    },
+    "pick-me": {"bg_main": "#1e1a20", "bg_btn": "#2e2833",
+                "bg_hover": "#3d3544", "bg_input": "#26202b",
+                "bg_alt": "#2a242f", "text_main": "#f2e6ee",
+                "border": "#4a3f50", "accent": "#e05a9b",
+                "text_status": "#f2e6ee", "text_main": "#f2e6ee",
+                }
 }
 
 THEMES = {}

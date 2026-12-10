@@ -1,19 +1,22 @@
+"""File that include torrent engine"""
+import datetime
+import os
+import random
+import threading
+import time
+from typing import Dict, List, Optional
+from urllib.parse import quote
+
 import libtorrent as lt
 from libtorrent import torrent_info
-import random
-import os
-import threading
-from typing import Dict, List, Optional
-import time
-import datetime
 
-from modules.torrent import (
-    TorrentFile, DuplicateTorrentError, TorrentFileInfo, TorrentState)
 from modules.core import extract_magnet_name, hash_to_hex
-from urllib.parse import quote
+from modules.torrent import (DuplicateTorrentError, TorrentFile,
+                             TorrentFileInfo, TorrentState)
 
 
 class TorrentEngine:
+    """Torrent engine class, wrap on libtorrent"""
     _STATE_MAP = {
         lt.torrent_status.queued_for_checking: TorrentState.CHECKING,
         lt.torrent_status.checking_files: TorrentState.CHECKING,
@@ -28,7 +31,7 @@ class TorrentEngine:
     def __init__(
             self, default_save_path: str,
             max_active: int = 3, db=None):
-        """Инициализация класса"""
+        """class initialization"""
         self._default_savepath = default_save_path
         self.max_active = max_active
         self._db = db
@@ -47,13 +50,16 @@ class TorrentEngine:
 
     @property
     def default_savepath(self):
+        """return default save path"""
         return self._default_savepath
 
     @default_savepath.setter
     def default_savepath(self, dfsp):
+        """set default save path"""
         self._default_savepath = dfsp
 
     def _init_session(self):
+        """session initialization, set settings in libtorrent"""
         self._session = lt.session()
         port = self._pick_port()
         try:
@@ -72,7 +78,7 @@ class TorrentEngine:
     def _register(
             self, torrent_id: str, handle, name: str,
             save_path: str, start_now: bool):
-        """Добавляет торрент в очередь или загрузку"""
+        """Adds a torrent to a queue or download"""
         with self._lock:
             self._traffic[torrent_id] = list(
                 self._db.get_traffic(torrent_id) if self._db else (0, 0))
@@ -83,7 +89,8 @@ class TorrentEngine:
                 id=torrent_id,
                 name=name,
                 save_path=save_path,
-                state=TorrentState.QUEUED if start_now else TorrentState.PAUSED,
+                state=TorrentState.QUEUED
+                if start_now else TorrentState.PAUSED,
             )
             self._torrents[torrent_id] = model
 
@@ -94,8 +101,8 @@ class TorrentEngine:
             self._queued.append(torrent_id)
             self._start_next()
 
-    def add_magnet(self, url: str, save_path = None, start_now: bool = True):
-        """Добавляет торрент по magnet ссылке"""
+    def add_magnet(self, url: str, save_path=None, start_now: bool = True):
+        """Adds a torrent via a magnet link"""
         save_path = save_path or self._default_savepath
 
         params = lt.parse_magnet_uri(url)
@@ -113,19 +120,24 @@ class TorrentEngine:
             torrent_id, handle, extract_magnet_name(url), save_path, start_now)
 
         if self._db:
-            self._db.save_active(torrent_id, "magnet", url, save_path, not start_now)
+            self._db.save_active(
+                torrent_id, "magnet", url, save_path, not start_now)
 
         return torrent_id
 
     def get_handle(self, torrent_id: str):
+        """return handle"""
         with self._lock:
             return self._handles.get(torrent_id)
 
     def _duplicate_check(self, torrent_id: str):
+        """Handle duplicate torrents"""
         if torrent_id in self._torrents:
             raise DuplicateTorrentError(torrent_id)
 
-    def add_torrent_file(self, path, save_path=None, start_now=True, data=None):
+    def add_torrent_file(
+            self, path, save_path=None, start_now=True, data=None):
+        """Create torrent by file"""
         if data is None:
             if not path or not os.path.isfile(path):
                 raise FileNotFoundError(f"File not found {path}")
@@ -152,11 +164,12 @@ class TorrentEngine:
         self._meta_saved.add(torrent_id)
 
         if self._db:
-            self._db.save_active(torrent_id, "file", data, save_path, not start_now)
+            self._db.save_active(
+                torrent_id, "file", data, save_path, not start_now)
         return torrent_id
 
     def _pick_port(self) -> int:
-        """Выбирает случайный порт для прослушивания"""
+        """Selects a random listening port"""
         port = self._db.get_setting("listen_port") if self._db else None
         if port is None:
             port = random.randint(49152, 65000)
@@ -165,13 +178,14 @@ class TorrentEngine:
         return int(port)
 
     def _active_count(self) -> int:
-        """Считает чисо активных загрузок"""
+        """Counts the number of active downloads"""
         return sum(1 for t in self._torrents.values() if t.is_active)
 
     def _start_next(self):
-        """Запускает следующий торрент на загрузку"""
+        """Launches the next torrent for download"""
         while self._queued and (
-            (self._active_count() < self.max_active) or (not self.max_active)):
+              (self._active_count() < self.max_active) or
+              (not self.max_active)):
             torrent_id = self._queued.pop(0)
             handle = self._handles.get(torrent_id)
             if handle is None:
@@ -183,11 +197,11 @@ class TorrentEngine:
                 handle.force_dht_announce()
             except Exception:
                 pass
-    
+
             self._torrents[torrent_id].state = TorrentState.DOWNLOADING
 
     def _on_torrent_finished(self, torrent_id: str):
-        """Завершает процедуру загрузки"""
+        """Completes the download procedure"""
         with self._lock:
             torrent = self._torrents.get(torrent_id)
             if torrent:
@@ -197,17 +211,19 @@ class TorrentEngine:
                 if not getattr(torrent, "_history_saved", False):
                     torrent._history_saved = True
                     self._on_history(torrent, "completed")
-                    
+
             self._start_next()
 
     def pause(self, torrent_id: str):
-        """Останавливает торрент загрузку"""
+        """Stops torrent download"""
         with self._lock:
             handle = self._handles.get(torrent_id)
             torrent = self._torrents.get(torrent_id)
-            if torrent and torrent.state not in (
-                TorrentState.ERROR, TorrentState.DOWNLOADING,
-                TorrentState.METADATA, TorrentState.CHECKING, TorrentState.QUEUED):
+            if torrent and torrent.state not in (TorrentState.ERROR,
+                                                 TorrentState.DOWNLOADING,
+                                                 TorrentState.METADATA,
+                                                 TorrentState.CHECKING,
+                                                 TorrentState.QUEUED):
                 return
 
             if handle:
@@ -223,7 +239,7 @@ class TorrentEngine:
                 self._db.set_active_paused(torrent_id, True)
 
     def resume(self, torrent_id: str):
-        """Возобновляет торрент — ставит в очередь, _start_next решает."""
+        """Resumes the torrent - puts it in the queue, _start_next resolves"""
         with self._lock:
             if torrent_id in self._queued:
                 return
@@ -240,7 +256,9 @@ class TorrentEngine:
             self._start_next()
 
     def force_start(self, torrent_id: str):
-        """Запускает торрент немедленно, не дожидаясь очереди и лимита."""
+        """
+        It starts the torrent immediately, without waiting
+        for the queue and limit."""
         with self._lock:
             torrent = self._torrents.get(torrent_id)
             handle = self._handles.get(torrent_id)
@@ -269,7 +287,7 @@ class TorrentEngine:
                 self._db.set_active_paused(torrent_id, False)
 
     def remove(self, torrent_id: str, delete_files: bool = False):
-        """Удаляет торрент. Работает и при невалидном handle."""
+        """remove torrent, can work with invalid handle"""
         with self._lock:
             if self._db:
                 self._db.remove_active(torrent_id)
@@ -289,7 +307,8 @@ class TorrentEngine:
                         except Exception:
                             pass
 
-                        flags = lt.options_t.delete_files if delete_files else 0
+                        flags = (
+                            lt.options_t.delete_files if delete_files else 0)
                         self._session.remove_torrent(handle, flags)
                 except Exception as e:
                     print(f"[remove] error: {e}")
@@ -305,7 +324,7 @@ class TorrentEngine:
             self._start_next()
 
     def restore(self):
-        """Восстанавливает торренты из БД при старте приложения."""
+        """Restores torrents from the db when the application starts"""
         if not self._db:
             return
         for tid, kind, source, save_path, paused in self._db.get_active():
@@ -314,13 +333,16 @@ class TorrentEngine:
                     self.add_magnet(source, save_path, start_now=not paused)
                 else:
                     self.add_torrent_file(
-                        None, save_path, start_now=not paused, data=bytes(source))
+                        None, save_path, start_now=not paused,
+                        data=bytes(source))
             except Exception as e:
                 print(f"[restore] {tid}: {e}")
 
     def move_torrent(self, source_id: str, target_id: str):
+        """move torrent in queue"""
         with self._lock:
-            if not(source_id in self._torrents and target_id in self._torrents):
+            if not (
+                 source_id in self._torrents and target_id in self._torrents):
                 return
 
             items = list(self._torrents.items())
@@ -336,6 +358,7 @@ class TorrentEngine:
             self._torrents = dict(items)
 
     def update(self):
+        """update torrents state"""
         with self._lock:
             for torrent_id, handle in list(self._handles.items()):
                 torrent = self._torrents.get(torrent_id)
@@ -375,15 +398,17 @@ class TorrentEngine:
 
                     try:
                         handle.pause()
-                    except:
+                    except Exception:
                         pass
                     continue
 
                 download = status.total_payload_download
                 upload = status.total_payload_upload
                 last_d, last_u = self._last.get(torrent_id, (0, 0))
-                if download < last_d: last_d = 0
-                if upload < last_u: last_u = 0
+                if download < last_d:
+                    last_d = 0
+                if upload < last_u:
+                    last_u = 0
                 tr = self._traffic.setdefault(torrent_id, [0, 0])
                 tr[0] += download - last_d
                 tr[1] += upload - last_u
@@ -406,7 +431,8 @@ class TorrentEngine:
                 elif not status.has_metadata:
                     torrent.state = TorrentState.METADATA
                 else:
-                    torrent.state = self._STATE_MAP.get(status.state, TorrentState.QUEUED)
+                    torrent.state = self._STATE_MAP.get(
+                        status.state, TorrentState.QUEUED)
 
                 if status.has_metadata and handle.torrent_file():
                     tf = handle.torrent_file()
@@ -423,7 +449,8 @@ class TorrentEngine:
                             for t in handle.trackers():
                                 ct.add_tracker(t.url, t.tier)
                             data = lt.bencode(ct.generate())
-                            self._db.set_active_source(torrent_id, "file", data)
+                            self._db.set_active_source(
+                                torrent_id, "file", data)
                             self._meta_saved.add(torrent_id)
                         except Exception as e:
                             pass
@@ -438,6 +465,7 @@ class TorrentEngine:
                 self._flush_traffic()
 
     def _flush_traffic(self, only_id=None):
+        """flush traffic"""
         if not self._db:
             return
         ids = [only_id] if only_id else list(self._traffic)
@@ -446,25 +474,29 @@ class TorrentEngine:
             self._db.set_traffic(tid, download, upload)
 
     def torrent_traffic(self, torrent_id):
+        """return torrent traffic"""
         with self._lock:
             download, upload = self._traffic.get(torrent_id, (0, 0))
             return download, upload
 
     def total_traffic(self):
+        """return all traffic"""
         with self._lock:
             self._flush_traffic()
         return self._db.total_traffic() if self._db else (0, 0)
 
     def get_all_torrents(self) -> List[TorrentFile]:
+        """return all active torrents"""
         with self._lock:
             return list(self._torrents.values())
 
     def get(self, torrent_id: str) -> Optional[TorrentFile]:
+        """return torrent by id"""
         with self._lock:
             return self._torrents.get(torrent_id)
 
     def get_metadata(self, torrent_id: str):
-        """Возвращает lt.torrent_info для торрента, если метаданные получены."""
+        """Returns lt.torrent_info for the torrent if metadata is received"""
         with self._lock:
             handle = self._handles.get(torrent_id)
             if not handle:
@@ -474,12 +506,14 @@ class TorrentEngine:
             return handle.torrent_file()
 
     def export_torrent(self, metadata, path):
+        """export torrent"""
         ct = lt.create_torrent(metadata)
         data = ct.generate()
         with open(path, "wb") as f:
             f.write(lt.bencode(data))
 
     def get_files(self, torrent_id: str) -> List[TorrentFileInfo]:
+        """return torrent files"""
         with self._lock:
             handle = self._handles.get(torrent_id)
             if handle is None or not handle.is_valid():
@@ -504,14 +538,15 @@ class TorrentEngine:
                         size_bytes=storage.file_size(idx),
                         progress=handle.file_progress([idx])[0] /
                         max(storage.file_size(idx), 1),
-                        priority=priorities[idx] if idx < len(priorities) else 4
+                        priority=priorities[idx]
+                        if idx < len(priorities) else 4
                     )
                 )
 
             return result
 
     def build_magnet(self, torrent_id: str) -> str:
-        """Собирает magnet-ссылку из info-hash и имени."""
+        """Collects the magnet link from the info hash and the name"""
         torrent = self.get(torrent_id)
         if not torrent:
             return ""
@@ -521,7 +556,8 @@ class TorrentEngine:
         if info is not None:
             return self.magnet_from_info(info)
 
-        raw = getattr(torrent, "infohash", "") or getattr(torrent, "info_hash", "")
+        raw = getattr(
+            torrent, "infohash", "") or getattr(torrent, "info_hash", "")
         ih = hash_to_hex(raw) if raw else ""
         if not ih or len(ih) != 40:
             return ""
@@ -530,6 +566,7 @@ class TorrentEngine:
         return f"magnet:?xt=urn:btih:{ih}" + (f"&dn={name}" if name else "")
 
     def magnet_from_info(self, info) -> str:
+        """Generate magnet link from torrent info"""
         parts = []
 
         if hasattr(info, "info_hashes"):
@@ -549,17 +586,20 @@ class TorrentEngine:
         return "magnet:?" + "&".join(parts) + (f"&dn={dn}" if dn else "")
 
     def _dht_nodes(self) -> int:
+        """dht nodes"""
         try:
             return self._session.status().dht_nodes
-        except:
+        except Exception:
             return 0
 
     def set_max_active(self, num: int):
+        """set max downloading torrents"""
         with self._lock:
             self.max_active = num
             self._start_next()
 
     def _apply_limit(self, key: str, value: int):
+        """apply limit in session"""
         value = max(int(value), 0)
         if value > 2**31 - 1:
             value = 2**31 - 1
@@ -567,15 +607,19 @@ class TorrentEngine:
             self._session.apply_settings({key: value})
 
     def set_download_limit(self, bytes_per_sec: int):
+        """set downloading limit"""
         self._apply_limit("download_rate_limit", bytes_per_sec)
 
     def set_upload_limit(self, bytes_per_sec: int):
+        """set uploading limit"""
         self._apply_limit("upload_rate_limit", bytes_per_sec)
 
-    def get_torrent_info(self, torrent: TorrentFile) -> torrent_info:
+    def get_torrent_info(self, torrent: TorrentFile = None) -> torrent_info:
+        """return torrent info by torrent file"""
         return lt.torrent_info(torrent)
 
     def get_files(self, torrent_id: str) -> list:
+        """return torrent files"""
         with self._lock:
             handle = self._handles.get(torrent_id)
             if not handle or not handle.is_valid():
@@ -590,7 +634,7 @@ class TorrentEngine:
 
             storage = torrent_file.files()
             progress_array = handle.file_progress()
-            
+
             result = []
             for idx in range(storage.num_files()):
                 file_size = storage.file_size(idx)
@@ -605,12 +649,14 @@ class TorrentEngine:
             return result
 
     def _on_history(self, torrent, status):
+        """add new record in history db"""
         now = datetime.datetime.now().isoformat()
-        added_iso = datetime.datetime.fromtimestamp(torrent.added_at).isoformat()
-        
+        added_iso = datetime.datetime.fromtimestamp(
+            torrent.added_at).isoformat()
+
         finished_iso = now if status == "completed" else None
         removed_iso = now if status == "removed" else None
-        
+
         self._db.add_history_record(
             torrent_id=torrent.id,
             name=torrent.name,
@@ -624,6 +670,7 @@ class TorrentEngine:
         )
 
     def shutdown(self):
+        """careful shutdown libtorrent"""
         with self._lock:
             self._flush_traffic()
             try:

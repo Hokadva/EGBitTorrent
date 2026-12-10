@@ -1,9 +1,10 @@
-from dataclasses import dataclass
-from typing import Optional
-import libtorrent as lt
+"""Validators file"""
 import os
 import re
+from dataclasses import dataclass
+from typing import Optional
 
+import libtorrent as lt
 
 _MAGNET_RE = re.compile(
     r"^magnet:\?"
@@ -15,11 +16,13 @@ _MAGNET_RE = re.compile(
 
 @dataclass
 class ValidationResult:
+    """Dataclass validation result"""
     ok: bool
     error: Optional[str] = None
 
 
 def validate_magnet(url: str) -> ValidationResult:
+    """Validate magnet link"""
     if not url or not url.strip():
         return ValidationResult(False, "Empty link")
 
@@ -35,12 +38,14 @@ def validate_magnet(url: str) -> ValidationResult:
 
     try:
         lt.parse_magnet_uri(url)
-    except:
+    except Exception:
         return ValidationResult(False, f"libtorrent can't parse magnet url")
 
     return ValidationResult(True)
 
+
 def validate_torrent_file(path: str) -> ValidationResult:
+    """validate torrent file"""
     if not path or not path.strip():
         return ValidationResult(False, "The file path isn't specified")
 
@@ -50,7 +55,7 @@ def validate_torrent_file(path: str) -> ValidationResult:
         return ValidationResult(False, "The file path isn't exists")
 
     if not os.path.isfile(path) or (
-        (not path.endswith(".torrent")) and (not path.endswith(".TORRENT"))):
+         (not path.endswith(".torrent")) and (not path.endswith(".TORRENT"))):
         return ValidationResult(False, "That object isn't torrent file")
 
     if not os.access(path, os.R_OK):
@@ -76,7 +81,9 @@ def validate_torrent_file(path: str) -> ValidationResult:
 
     return ValidationResult(True)
 
+
 def validate_save_path(path: str) -> ValidationResult:
+    """validate save path"""
     if not path or not path.strip():
         return ValidationResult(False, "The folder isn't specified")
 

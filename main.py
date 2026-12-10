@@ -1,14 +1,18 @@
-import libtorrent as lt #Don't touch if we will import lb after PyQT6 we will catch
-#Segmentation fault, why? idk that very stupid, but that all what i can do
-from modules.ui import UI
 import sys
-from PyQt6.QtWidgets import QApplication
+
+import libtorrent as lt  # Don't touch if we will import lb after
+# PyQT6 we will catch Segmentation fault, why?
+# idk that very stupid, but that all what i can do
 from PyQt6.QtCore import QTimer
-from modules.torrent_engine import TorrentEngine
-from modules.models import TorrentModel
+from PyQt6.QtWidgets import QApplication
+
+from modules.consts import DATABASE_PATH
+from modules.consts import SettingsParametrs as SP
 from modules.core import get_default_save_path
-from modules.consts import DATABASE_PATH, SettingsParametrs as SP
+from modules.models import TorrentModel
 from modules.settings_manager import SettingManager
+from modules.torrent_engine import TorrentEngine
+from modules.ui import UI
 
 
 def main():
@@ -22,8 +26,10 @@ def main():
         max_active=3, db=db
     )
     torrent_engine.restore()
-    torrent_engine.set_download_limit(settings_manager.get_setting(SP.DOWNLOAD_SPEED_LIMIT.value))
-    torrent_engine.set_upload_limit(settings_manager.get_setting(SP.UPLOAD_SPEED_LIMIT.value))
+    torrent_engine.set_download_limit(
+        settings_manager.get_setting(SP.DOWNLOAD_SPEED_LIMIT.value))
+    torrent_engine.set_upload_limit(
+        settings_manager.get_setting(SP.UPLOAD_SPEED_LIMIT.value))
 
     main_window = UI(torrent_engine, db, settings_manager=settings_manager)
 

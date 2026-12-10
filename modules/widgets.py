@@ -1,18 +1,24 @@
-from PyQt6.QtWidgets import (
-    QTreeWidgetItem, QTableWidgetItem, QDoubleSpinBox, QComboBox, QHBoxLayout, QWidget)
-from modules.consts import UNITS, MAX_KBPS
-from PyQt6.QtCore import Qt
-from modules.core import (
-    approximate_byte_size
-)
+"""File that include custom widgets for UI"""
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import (QComboBox, QDoubleSpinBox, QHBoxLayout,
+                             QTableWidget, QTableWidgetItem, QTreeWidgetItem,
+                             QWidget)
+
+from modules.consts import MAX_KBPS, UNITS
+from modules.core import approximate_byte_size
 
 
 class TorrentFileTreeItem(QTreeWidgetItem):
+    """
+    Class that contain params of item in torrent file tree
+    """
     def __init__(self, texts, is_folder: bool = False):
+        """class initialization"""
         super().__init__(texts)
         self._is_folder = is_folder
 
     def __lt__(self, other):
+        """lt magic func, compare two files by their params"""
         tree = self.treeWidget()
         if tree is None:
             return super().__lt__(other)
@@ -37,13 +43,16 @@ class TorrentFileTreeItem(QTreeWidgetItem):
                 self.text(1)) < approximate_byte_size(other.text(1))
 
         elif column == 2:
-            return getattr(self, "_progress", 0) < getattr(other, "_progress", 0)
+            return getattr(self, "_progress", 0) < getattr(
+                other, "_progress", 0)
 
         return super().__lt__(other)
 
 
 class TorrentFileItem(QTableWidgetItem):
+    """Torrent tree item widget, keeps it in itself torrent params"""
     def __init__(self, text: str, sort_value):
+        """class initialization"""
         super().__init__(text)
         if hasattr(sort_value, "value"):
             self._sort_value = sort_value.value
@@ -51,6 +60,9 @@ class TorrentFileItem(QTableWidgetItem):
             self._sort_value = sort_value
 
     def __lt__(self, other):
+        """
+        custon lt magic func, compare torrents by their params
+        """
         table = self.tableWidget()
         if table is None:
             return super().__lt__(other)
@@ -77,11 +89,12 @@ class TorrentFileItem(QTableWidgetItem):
 
 class SpeedInput(QWidget):
     """
-    Числовое поле + выбор единиц (КБ/с, МБ/с, ГБ/с).
-    Внутри хранит значение в КБ/с. 0 = без лимита.
+    Numeric field + unit selection (KB/s, MB/s, GB/s)
+    It stores the value in KB/s inside. 0 = no limit
     """
 
     def __init__(self, parent=None):
+        """class initialization"""
         super().__init__(parent)
 
         self._spin = QDoubleSpinBox()
@@ -107,10 +120,15 @@ class SpeedInput(QWidget):
         self._last_unit_index = self._unit.currentIndex()
 
     def _unit_factor(self) -> int:
+        """
+        return value of the measurement value field
+        """
         return UNITS[self._unit.currentIndex()][1]
 
     def _on_unit_changed(self, new_index: int):
-        """Пересчёт: значение в КБ/с остаётся тем же, меняется отображение."""
+        """
+        Recalculation: the value in KB/s remains the same, the display changes
+        """
         kbps = self._spin.value() * UNITS[self._last_unit_index][1]
         factor = UNITS[new_index][1]
         self._last_unit_index = new_index
@@ -120,11 +138,11 @@ class SpeedInput(QWidget):
         self._spin.blockSignals(False)
 
     def value_bps(self) -> int:
-        """Значение в Б/с (каноническая единица для хранения)."""
+        """Value in B/s (canonical unit for storage)"""
         return int(round(self._spin.value() * self._unit_factor())) * 1024
 
     def set_value_bps(self, bps: float):
-        """Установить значение из Б/с, подобрав удобную единицу."""
+        """Set the value from B/s by choosing a convenient unit"""
         kbps = max(0.0, float(bps)) / 1024
         idx = 0
         for i in range(len(UNITS) - 1, -1, -1):
@@ -138,3 +156,26 @@ class SpeedInput(QWidget):
         factor = UNITS[idx][1]
         self._spin.setRange(0, MAX_KBPS / factor)
         self._spin.setValue(kbps / factor)
+
+
+class HotkeyRemoveWidget(QTableWidget):
+    """custom QTableWidget with necessary hotkeys"""
+    delete_requested = pyqtSignal()
+
+    def keyPressEvent(self, e):
+        """keyPressEvent"""
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_requested.emit()
+            e.accept()
+            return
+
+        return super().keyPressEvent(e)
+
+    def mousePressEvent(self, event):
+        """mousePressEvent"""
+        index = self.indexAt(event.pos())
+        if not index.isValid():
+            self.clearSelection()
+            self.setCurrentIndex(self.model().index(-1, -1))
+
+        super().mousePressEvent(event)

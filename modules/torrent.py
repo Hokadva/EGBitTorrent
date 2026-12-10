@@ -1,12 +1,14 @@
+"""File that include base torrent params"""
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
-import time
+
 from modules.core import human_rate, human_size, human_time
 
 
 class TorrentState(Enum):
-    """Состояние торрента — маппится из libtorrent, но не зависит от него."""
+    """Torrent status is mapped from libtorrent, but does not depend on it"""
     QUEUED = "QUEUED"
     CHECKING = "CHECKING"
     METADATA = "METADATA"
@@ -18,6 +20,7 @@ class TorrentState(Enum):
 
 
 class DuplicateTorrentError(Exception):
+    """Duplicate torrent error"""
     def __init__(self, torrent_id: str):
         self.torrent_id = torrent_id
         super().__init__(f"Torrent already exists: {torrent_id}")
@@ -25,15 +28,19 @@ class DuplicateTorrentError(Exception):
 
 @dataclass
 class TorrentFileInfo:
-    """Информация об одном файле внутри торрента (для вкладки «Файлы»)."""
+    """
+    Information about a single file inside the torrent (for the Files tab)
+    """
     index: int
     path: str
     byte_size: int
     progress: float
     priority: int
 
+
 @dataclass
 class TorrentFile:
+    """Torrent file params"""
     id: str
     name: str
     files_count: int = 0
@@ -58,26 +65,32 @@ class TorrentFile:
 
     @property
     def size_human(self) -> str:
+        """return human size"""
         return human_size(self.byte_size)
 
     @property
     def downloaded_human(self) -> str:
+        """return downloaded by human size"""
         return human_size(self.downloading_bytes)
 
     @property
     def uploaded_human(self) -> str:
+        """return uploaded by human size"""
         return human_size(self.upload_bytes)
 
     @property
     def downloaded_rate_human(self) -> str:
+        """return downloading by human size"""
         return human_rate(self.downloading_rate)
 
     @property
     def uploaded_rate_human(self) -> str:
+        """return uploading by human size"""
         return human_rate(self.upload_rate)
 
     @property
     def eta_human(self) -> str:
+        """return downloading time by human time"""
         if self.downloading_rate <= 0 or self.progress >= 1.0:
             return "—"
         remaining = self.byte_size * (1.0 - self.progress)
@@ -85,9 +98,14 @@ class TorrentFile:
 
     @property
     def is_active(self) -> bool:
+        """
+        return True in torrent downloading
+        (or prepare to downloading) else False
+        """
         return self.state in (TorrentState.DOWNLOADING,
                               TorrentState.CHECKING,
                               TorrentState.METADATA)
 
     def __str__(self):
+        """str magic func"""
         return f"id: {self.id}, name: {self.name}"
