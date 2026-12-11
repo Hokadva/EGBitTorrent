@@ -112,13 +112,6 @@ def approximate_byte_size(size: str) -> float:
     return answer
 
 
-def approximate_byte_speed(size: str) -> float:
-    """
-    Return approximate byte speed
-    """
-    return approximate_byte_size(size[:-2])
-
-
 def human_size(size: int) -> str:
     """
     Return standart size of file 1024*1024 B -> 1 MB

@@ -1921,7 +1921,7 @@ class UI(QMainWindow):
                     self._current_selected_id = None
                     self._update_details(None)
         else:
-            if self._status_bar_subitem == 1:
+            if self._status_bar_subitem() == 1:
                 self._update_files_progress(None)
             else:
                 if self.table.rowCount() == 0:

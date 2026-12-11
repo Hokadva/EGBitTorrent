@@ -1,10 +1,10 @@
 """Settings manager file"""
-from modules.consts import SettingsParametrs
+from modules.consts import SettingsParametrs, DEFAULT_THEME, DEFAULT_LANGUAGE
 from modules.core import get_default_save_path
 
 BASE_SETTINGS = {
-    SettingsParametrs.LANGUAGE.value: "en",
-    SettingsParametrs.THEME.value: "maroon",
+    SettingsParametrs.LANGUAGE.value: DEFAULT_LANGUAGE,
+    SettingsParametrs.THEME.value: DEFAULT_THEME,
     SettingsParametrs.BASE_SAVE_PATH.value: get_default_save_path(),
     SettingsParametrs.DOWNLOADS_LIMIT.value: 3,
     SettingsParametrs.UPLOAD_SPEED_LIMIT.value: 0,

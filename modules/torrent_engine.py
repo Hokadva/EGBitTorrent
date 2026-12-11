@@ -338,25 +338,6 @@ class TorrentEngine:
             except Exception as e:
                 print(f"[restore] {tid}: {e}")
 
-    def move_torrent(self, source_id: str, target_id: str):
-        """move torrent in queue"""
-        with self._lock:
-            if not (
-                 source_id in self._torrents and target_id in self._torrents):
-                return
-
-            items = list(self._torrents.items())
-            source_idx = next(
-                nm for nm, (idx, it) in enumerate(items) if idx == source_id)
-            target_idx = next(
-                nm for nm, (idx, it) in enumerate(items) if idx == target_id)
-
-            item = items.pop(source_idx)
-            if source_idx < target_idx:
-                target_idx -= 1
-            items.insert(target_idx, item)
-            self._torrents = dict(items)
-
     def update(self):
         """update torrents state"""
         with self._lock:
@@ -473,12 +454,6 @@ class TorrentEngine:
             download, upload = self._traffic.get(tid, (0, 0))
             self._db.set_traffic(tid, download, upload)
 
-    def torrent_traffic(self, torrent_id):
-        """return torrent traffic"""
-        with self._lock:
-            download, upload = self._traffic.get(torrent_id, (0, 0))
-            return download, upload
-
     def total_traffic(self):
         """return all traffic"""
         with self._lock:
@@ -584,13 +559,6 @@ class TorrentEngine:
             return ""
         dn = quote(info.name() or "", safe="")
         return "magnet:?" + "&".join(parts) + (f"&dn={dn}" if dn else "")
-
-    def _dht_nodes(self) -> int:
-        """dht nodes"""
-        try:
-            return self._session.status().dht_nodes
-        except Exception:
-            return 0
 
     def set_max_active(self, num: int):
         """set max downloading torrents"""

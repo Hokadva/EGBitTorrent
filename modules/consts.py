@@ -56,6 +56,7 @@ class AppIcons(Enum):
 
 VERSION = 1.0
 DEFAULT_THEME = "maroon"
+DEFAULT_LANGUAGE = "en"
 APP_NAME = "EGBitTorrent"
 
 SETTINGS_PATH = "data/settings.json"

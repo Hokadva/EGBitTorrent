@@ -89,14 +89,6 @@ class TorrentFile:
         return human_rate(self.upload_rate)
 
     @property
-    def eta_human(self) -> str:
-        """return downloading time by human time"""
-        if self.downloading_rate <= 0 or self.progress >= 1.0:
-            return "—"
-        remaining = self.byte_size * (1.0 - self.progress)
-        return human_time(remaining / self.download_rate)
-
-    @property
     def is_active(self) -> bool:
         """
         return True in torrent downloading
